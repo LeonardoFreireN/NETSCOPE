@@ -15,6 +15,7 @@ String securities[25];
 int channels[25];
 int signalDbm[25];
 int found = 0;
+uint32_t scanVersion = 0;
 int selected = -1;
 String input = "";
 String wifiPassword = "";
@@ -72,12 +73,12 @@ td.mac{font:12px monospace;color:#c1cee0}.bar{height:8px;background:#26354d;bord
 <section id="diagnostics" class="hidden"><div class="grid2">
 <div class="panel"><h2>Conexão atual</h2><div id="connectionInfo" class="muted">Aguardando…</div></div>
 <div class="panel"><h2>Qualidade do ambiente</h2><div id="environmentInfo" class="muted">Aguardando…</div><div id="wifiMeter" class="metric"></div></div>
-</div></section>
+</div><div class="panel"><h2>Auditoria de segurança Wi-Fi</h2><p>Verificação passiva do tipo de proteção anunciado por cada ponto de acesso.</p><div id="securitySummary" class="metric muted">Aguardando leitura…</div><div class="table"><table><thead><tr><th>Rede</th><th>Proteção detectada</th><th>Avaliação</th><th>Recomendação</th></tr></thead><tbody id="securityRows"><tr><td colspan="4">Aguardando…</td></tr></tbody></table></div></div></section>
 <section id="history" class="hidden"><div class="panel"><h2>Histórico desta sessão</h2><p>Registra a quantidade de redes detectadas a cada atualização enquanto esta página estiver aberta.</p><div id="historyInfo" class="muted">Nenhuma leitura ainda.</div></div></section>
 <section class="panel"><h2>Mapa de cobertura por ambiente</h2><p>Registre o sinal em cada cômodo manualmente; o aparelho não identifica sua localização sozinho.</p><div class="tools"><input id="placeName" placeholder="Ex.: Sala, quarto, cozinha"><button onclick="saveCoverage()">Registrar ponto</button><button onclick="downloadReport()">Baixar relatório</button></div><div id="coverageInfo" class="muted"></div></section><section class="panel"><h2>Comparação de pontos de acesso</h2><div id="compareInfo" class="muted">Aguardando leitura.</div></section><section class="panel"><h2>Alertas de redes novas</h2><div id="alertsInfo" class="muted">Aguardando leitura inicial.</div></section><footer>Scanner passivo de pontos de acesso Wi-Fi 2,4 GHz. Não revela a lista completa de clientes de outras redes, não captura conteúdo e não desconecta dispositivos. Dados do histórico ficam apenas nesta página.</footer>
 </main><script>
 const $=x=>document.getElementById(x),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let networks=[],history=[],signalHistory={},coverage=[],knownBssids=[],monitorTimer=null,monitoring=false;
+let networks=[],history=[],signalHistory={},coverage=[],knownBssids=[],monitorTimer=null,monitoring=false,lastChartScanVersion=-1;
 try{history=JSON.parse(localStorage.getItem("netscope_history")||"[]");signalHistory=JSON.parse(localStorage.getItem("netscope_signal")||"{}");coverage=JSON.parse(localStorage.getItem("netscope_coverage")||"[]");knownBssids=JSON.parse(localStorage.getItem("netscope_bssids")||"[]")}catch(e){history=[];signalHistory={};coverage=[];knownBssids=[]}
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));['overview','channels','diagnostics','history'].forEach(x=>$(x).classList.toggle('hidden',x!==b.dataset.tab));}));
 function quality(r){return r>=-50?'Excelente':r>=-60?'Muito boa':r>=-67?'Boa':r>=-75?'Regular':'Fraca'}
@@ -85,6 +86,20 @@ function renderNetworks(){let q=$('filter').value.toLowerCase();let a=networks.f
 function renderSignal(){let canvas=$("signalChart"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle="#26354d";ctx.lineWidth=1;for(let y=0;y<=4;y++){let yy=12+y*(h-30)/4;ctx.beginPath();ctx.moveTo(42,yy);ctx.lineTo(w-12,yy);ctx.stroke();ctx.fillStyle="#91a1ba";ctx.font="12px sans-serif";ctx.fillText(String(-40-y*15)+" dBm",3,yy+4)}let top=Object.entries(signalHistory).sort((a,b)=>Math.max(...b[1].v)-Math.max(...a[1].v)).slice(0,5);let palette=["#63e6be","#74c0fc","#ffd166","#ff8787","#c0aaff"];top.forEach((entry,i)=>{let vals=entry[1].v;if(vals.length<1)return;ctx.strokeStyle=palette[i];ctx.lineWidth=3;ctx.beginPath();vals.forEach((v,j)=>{let x=45+j*(w-65)/Math.max(1,vals.length-1),y=12+((-40-v)/60)*(h-30);if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)});ctx.stroke()});$("signalLegend").textContent=top.length?top.map((x,i)=>x[0]+" ("+x[1].v[x[1].v.length-1]+" dBm)").join(" • "):"Nenhuma leitura de sinal ainda."}
 function renderChannels(){let counts={};for(let i=1;i<=14;i++)counts[i]=0;networks.forEach(n=>{if(counts[n.ch]!==undefined)counts[n.ch]++});let max=Math.max(1,...Object.values(counts));$('channelBars').innerHTML=Object.entries(counts).filter(([k,v])=>v>0).map(([k,v])=>'<div class="channel"><b>'+k+'</b><div class="bar"><i style="width:'+(v/max*100)+'%"></i></div><span>'+v+'</span></div>').join('')||'Nenhuma rede encontrada.';let ranked=Object.entries(counts).filter(([k])=>[1,6,11].includes(Number(k))).sort((a,b)=>a[1]-b[1]);let best=ranked[0];$('channelAdvice').innerHTML='Redes detectadas: <b>'+networks.length+'</b><br>Redes nos canais 1, 6 e 11: <b>'+ranked.map(x=>x[0]+': '+x[1]).join(' • ')+'</b><br><br>'+(best?'Menor ocupação observada: canal <b>'+best[0]+'</b>. Isso é apenas uma indicação; interferência e redes ocultas também influenciam.':'Faça uma varredura para sugerir canal.')+'<br><br><small>Contagem de pontos de acesso detectados, não medição profissional de interferência.</small>'}
 function renderDiagnostics(d){$('connectionInfo').innerHTML='Estado: <b>'+(d.connected?'Conectado':'Desconectado')+'</b><br>IP: <b>'+esc(d.ip||'—')+'</b><br>Canal Wi-Fi: <b>'+(d.wifiChannel||'—')+'</b><br>Sinal do roteador: <b>'+(d.wifiRssi??'—')+' dBm</b><br>Tempo ligado: <b>'+Math.floor((d.uptime||0)/60000)+' min</b>';$('environmentInfo').innerHTML='Redes detectadas: <b>'+networks.length+'</b><br>Redes abertas: <b>'+networks.filter(n=>n.sec==='Aberta').length+'</b><br>Redes protegidas: <b>'+networks.filter(n=>n.sec!=='Aberta').length+'</b><br>Sinal mais forte: <b>'+(networks.length?Math.max(...networks.map(n=>n.rssi))+' dBm':'—')+'</b>'}
+function renderSecurity(){
+ let counts={open:0,weak:0,modern:0,other:0};
+ const rows=networks.map(n=>{
+  const s=String(n.sec||"").toUpperCase();
+  let level="Protegida",advice="Manter senha forte e firmware atualizado",cls="good";
+  if(s.includes("ABERTA")){counts.open++;level="Sem senha";advice="Ativar WPA2-AES ou WPA3";cls="bad"}
+  else if(s.includes("WEP")||s==="WPA"){counts.weak++;level="Antiga / fraca";advice="Trocar por WPA2-AES ou WPA3";cls="bad"}
+  else if(s.includes("WPA2")||s.includes("WPA3")){counts.modern++;level="Compatível";advice="Preferir WPA3; WPA2-AES também é adequado";cls="good"}
+  else {counts.other++;level="Tipo não confirmado";advice="Verificar configuração no roteador";cls="mid"}
+  return '<tr><td>'+esc(n.ssid||"(oculta)")+'</td><td>'+esc(n.sec)+'</td><td><span class="quality '+cls+'">'+level+'</span></td><td>'+advice+'</td></tr>';
+ });
+ $("securitySummary").innerHTML='Sem senha: <b class="bad">'+counts.open+'</b> &nbsp; Proteção antiga/fraca: <b class="bad">'+counts.weak+'</b> &nbsp; WPA2/WPA3: <b class="good">'+counts.modern+'</b> &nbsp; Não identificado: <b>'+counts.other+'</b><br><small>Auditoria baseada apenas no tipo de autenticação anunciado; não testa senhas, invasões ou vulnerabilidades reais.</small>';
+ $("securityRows").innerHTML=rows.length?rows.join(""):'<tr><td colspan="4">Nenhuma rede detectada.</td></tr>';
+}
 function renderWifiMeter(d){let r=Number(d.wifiRssi||0),label=!d.connected?"Desconectado":quality(r),cls=r>=-60?"good":r>=-75?"mid":"bad";$("wifiMeter").innerHTML="Sinal do Cardputer: <span class=\"quality "+cls+"\">"+label+"</span><br>Intensidade: <b>"+(d.connected?r+" dBm":"—")+"</b><br><small>Referência aproximada; paredes, distância e interferência alteram o resultado.</small>"}
 function renderCoverage(){ $("coverageInfo").innerHTML=coverage.length?coverage.slice(-25).reverse().map(p=>esc(p.place)+" — "+p.rssi+" dBm — canal "+p.ch+" — "+new Date(p.at).toLocaleString("pt-BR")).join("<br>"):"Nenhum ponto registrado."}
 function saveCoverage(){let place=$("placeName").value.trim();if(!place){$("coverageInfo").textContent="Digite o nome do ambiente.";return}let r=networks.slice().sort((a,b)=>b.rssi-a.rssi)[0];if(!r){$("coverageInfo").textContent="Faça uma varredura antes.";return}coverage.push({place:place,rssi:r.rssi,ch:r.ch,ssid:r.ssid,at:Date.now()});coverage=coverage.slice(-200);try{localStorage.setItem("netscope_coverage",JSON.stringify(coverage))}catch(e){}renderCoverage();$("placeName").value=""}
@@ -96,7 +111,7 @@ function downloadReport(){let d=window.lastStatus||{},lines=["NETSCOPE - RELATÓ
 
 function downloadCSV(){let lines=[['SSID','BSSID','Canal','RSSI_dBm','Seguranca'].join(';'),...networks.map(n=>[n.ssid,n.bssid,n.ch,n.rssi,n.sec].map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(';'))];let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'}));a.download='netscope-redes.csv';a.click();URL.revokeObjectURL(a.href)}
 async function startScan(){const b=$('scanBtn');b.disabled=true;b.textContent='Buscando…';$('status').textContent='Solicitando varredura ao Cardputer…';try{const r=await fetch('/api/scan',{method:'POST',cache:'no-store'});const d=await r.json();$('status').textContent=d.started?'Varredura iniciada. Aguarde a conclusão…':(d.message||'Não foi possível iniciar.');}catch(e){$('status').textContent='Falha ao enviar comando. Verifique a conexão com o Cardputer.';}finally{setTimeout(()=>{b.disabled=false;b.textContent='↻ Nova varredura';},2500)}}
-async function update(){try{let d=await(await fetch('/api/status',{cache:'no-store'})).json();networks=d.networks||[];$('state').textContent=d.connected?'Online':'Offline';$('state').style.color=d.connected?'#63e6be':'#ffc078';$('count').textContent=networks.length;$('routerChannel').textContent=d.wifiChannel||'—';$('time').textContent=new Date().toLocaleTimeString('pt-BR');$('status').textContent=d.scanning?'Varredura em andamento…':(d.ip?'Painel local: http://'+d.ip:'Conecte o Cardputer ao Wi-Fi.');renderNetworks();renderChannels();renderDiagnostics(d);renderWifiMeter(d);window.lastStatus=d;renderCoverage();renderCompare();detectNewNetworks();networks.slice().sort((a,b)=>b.rssi-a.rssi).slice(0,5).forEach(n=>{let key=n.ssid||n.bssid;if(!signalHistory[key])signalHistory[key]={v:[]};signalHistory[key].v.push(n.rssi);signalHistory[key].v=signalHistory[key].v.slice(-30)});renderSignal();if(history.length===0||history[history.length-1].count!==networks.length||Date.now()-history[history.length-1].at>30000)history.push({count:networks.length,at:Date.now()});history=history.slice(-300);try{localStorage.setItem("netscope_history",JSON.stringify(history));localStorage.setItem("netscope_signal",JSON.stringify(signalHistory))}catch(e){}$('historyInfo').innerHTML=history.map(x=>new Date(x.at).toLocaleTimeString('pt-BR')+' — '+x.count+' redes').reverse().slice(0,30).join('<br>');}catch(e){$('status').textContent='Sem resposta do Cardputer. Confira o IP e a rede Wi-Fi.'}}
+async function update(){try{let d=await(await fetch('/api/status',{cache:'no-store'})).json();networks=d.networks||[];$('state').textContent=d.connected?'Online':'Offline';$('state').style.color=d.connected?'#63e6be':'#ffc078';$('count').textContent=networks.length;$('routerChannel').textContent=d.wifiChannel||'—';$('time').textContent=new Date().toLocaleTimeString('pt-BR');$('status').textContent=d.scanning?'Varredura em andamento…':(d.ip?'Painel local: http://'+d.ip:'Conecte o Cardputer ao Wi-Fi.');renderNetworks();renderChannels();renderDiagnostics(d);renderWifiMeter(d);renderSecurity();window.lastStatus=d;renderCoverage();renderCompare();if(d.scanVersion!==undefined&&d.scanVersion!==lastChartScanVersion){lastChartScanVersion=d.scanVersion;detectNewNetworks();networks.slice().sort((a,b)=>b.rssi-a.rssi).slice(0,5).forEach(n=>{let key=n.ssid||n.bssid;if(!signalHistory[key])signalHistory[key]={v:[]};signalHistory[key].v.push(n.rssi);signalHistory[key].v=signalHistory[key].v.slice(-30)});history.push({count:networks.length,at:Date.now()});history=history.slice(-300);try{localStorage.setItem("netscope_history",JSON.stringify(history));localStorage.setItem("netscope_signal",JSON.stringify(signalHistory))}catch(e){}}renderSignal();$('historyInfo').innerHTML=history.map(x=>new Date(x.at).toLocaleTimeString('pt-BR')+' — '+x.count+' redes').reverse().slice(0,30).join('<br>');}catch(e){$('status').textContent='Sem resposta do Cardputer. Confira o IP e a rede Wi-Fi.'}}
 update();setInterval(update,5000);
 </script></body></html>)HTML";
 
@@ -125,6 +140,7 @@ String securityName(wifi_auth_mode_t a) {
 }
 void cacheScanResults(int n) {
   found = n > 25 ? 25 : (n > 0 ? n : 0);
+  scanVersion++;
   for(int i=0;i<found;i++) {
     ssids[i]=WiFi.SSID(i);
     bssids[i]=WiFi.BSSIDstr(i);
@@ -255,6 +271,7 @@ void setup() {
     body+="\"wifiChannel\":"+String(ok?WiFi.channel():0)+",";
     body+="\"wifiRssi\":"+String(ok?WiFi.RSSI():0)+",";
     body+="\"uptime\":"+String(millis())+",";
+    body+="\"scanVersion\":"+String(scanVersion)+",";
     body+="\"networks\":"+makeNetworksJson()+"}";
     server.send(200,"application/json",body);
   });
