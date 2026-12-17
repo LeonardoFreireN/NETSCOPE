@@ -10,6 +10,10 @@
 
 WebServer server(80);
 String ssids[25];
+String bssids[25];
+String securities[25];
+int channels[25];
+int signalDbm[25];
 int found = 0;
 int selected = -1;
 String input = "";
@@ -93,7 +97,7 @@ function downloadReport(){let d=window.lastStatus||{},lines=["NETSCOPE - RELATÓ
 function downloadCSV(){let lines=[['SSID','BSSID','Canal','RSSI_dBm','Seguranca'].join(';'),...networks.map(n=>[n.ssid,n.bssid,n.ch,n.rssi,n.sec].map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(';'))];let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'}));a.download='netscope-redes.csv';a.click();URL.revokeObjectURL(a.href)}
 async function startScan(){const b=$('scanBtn');b.disabled=true;b.textContent='Buscando…';$('status').textContent='Solicitando varredura ao Cardputer…';try{const r=await fetch('/api/scan',{method:'POST',cache:'no-store'});const d=await r.json();$('status').textContent=d.started?'Varredura iniciada. Aguarde a conclusão…':(d.message||'Não foi possível iniciar.');}catch(e){$('status').textContent='Falha ao enviar comando. Verifique a conexão com o Cardputer.';}finally{setTimeout(()=>{b.disabled=false;b.textContent='↻ Nova varredura';},2500)}}
 async function update(){try{let d=await(await fetch('/api/status',{cache:'no-store'})).json();networks=d.networks||[];$('state').textContent=d.connected?'Online':'Offline';$('state').style.color=d.connected?'#63e6be':'#ffc078';$('count').textContent=networks.length;$('routerChannel').textContent=d.wifiChannel||'—';$('time').textContent=new Date().toLocaleTimeString('pt-BR');$('status').textContent=d.scanning?'Varredura em andamento…':(d.ip?'Painel local: http://'+d.ip:'Conecte o Cardputer ao Wi-Fi.');renderNetworks();renderChannels();renderDiagnostics(d);renderWifiMeter(d);window.lastStatus=d;renderCoverage();renderCompare();detectNewNetworks();networks.slice().sort((a,b)=>b.rssi-a.rssi).slice(0,5).forEach(n=>{let key=n.ssid||n.bssid;if(!signalHistory[key])signalHistory[key]={v:[]};signalHistory[key].v.push(n.rssi);signalHistory[key].v=signalHistory[key].v.slice(-30)});renderSignal();if(history.length===0||history[history.length-1].count!==networks.length||Date.now()-history[history.length-1].at>30000)history.push({count:networks.length,at:Date.now()});history=history.slice(-300);try{localStorage.setItem("netscope_history",JSON.stringify(history));localStorage.setItem("netscope_signal",JSON.stringify(signalHistory))}catch(e){}$('historyInfo').innerHTML=history.map(x=>new Date(x.at).toLocaleTimeString('pt-BR')+' — '+x.count+' redes').reverse().slice(0,30).join('<br>');}catch(e){$('status').textContent='Sem resposta do Cardputer. Confira o IP e a rede Wi-Fi.'}}
-update();setInterval(update,2500);
+update();setInterval(update,5000);
 </script></body></html>)HTML";
 
 String jsonEscape(const String& s) {
@@ -119,17 +123,25 @@ String securityName(wifi_auth_mode_t a) {
     default: return "Protegida (tipo desconhecido)";
   }
 }
+void cacheScanResults(int n) {
+  found = n > 25 ? 25 : (n > 0 ? n : 0);
+  for(int i=0;i<found;i++) {
+    ssids[i]=WiFi.SSID(i);
+    bssids[i]=WiFi.BSSIDstr(i);
+    channels[i]=WiFi.channel(i);
+    signalDbm[i]=WiFi.RSSI(i);
+    securities[i]=securityName(WiFi.encryptionType(i));
+  }
+}
 String makeNetworksJson() {
-  int n=WiFi.scanComplete();
-  if(n<0) return "[]";
   String out="[";
-  for(int i=0;i<n;i++){
+  for(int i=0;i<found;i++) {
     if(i) out+=",";
-    out+="{\"ssid\":\""+jsonEscape(WiFi.SSID(i))+"\",";
-    out+="\"bssid\":\""+WiFi.BSSIDstr(i)+"\",";
-    out+="\"ch\":"+String(WiFi.channel(i))+",";
-    out+="\"rssi\":"+String(WiFi.RSSI(i))+",";
-    out+="\"sec\":\""+securityName(WiFi.encryptionType(i))+"\"}";
+    out+="{\"ssid\":\""+jsonEscape(ssids[i])+"\",";
+    out+="\"bssid\":\""+bssids[i]+"\",";
+    out+="\"ch\":"+String(channels[i])+",";
+    out+="\"rssi\":"+String(signalDbm[i])+",";
+    out+="\"sec\":\""+jsonEscape(securities[i])+"\"}";
   }
   out+="]";
   return out;
@@ -180,8 +192,7 @@ void scanNetworks() {
   WiFi.mode(WIFI_STA);
   WiFi.disconnect(false,false);
   int n=WiFi.scanNetworks(false,true);
-  found=n>25?25:(n>0?n:0);
-  for(int i=0;i<found;i++) ssids[i]=WiFi.SSID(i);
+  cacheScanResults(n);
   WiFi.scanDelete();
   lastScan=millis();
   statusText=String(found)+" redes encontradas";
@@ -223,6 +234,11 @@ void setup() {
     server.send(202,"application/json","{\"started\":true}");
   });
   server.on("/api/status",HTTP_GET,[]{
+    int scanResult=WiFi.scanComplete();
+    if(scanResult>=0) {
+      cacheScanResults(scanResult);
+      WiFi.scanDelete();
+    }
     bool ok=WiFi.status()==WL_CONNECTED;
     String body="{\"connected\":";
     body+=ok?"true":"false";
