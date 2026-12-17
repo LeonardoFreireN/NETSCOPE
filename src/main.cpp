@@ -295,6 +295,8 @@ void loop() {
   if(connecting) {
     if(WiFi.status()==WL_CONNECTED) {
       connecting=false;
+      passwordMode=false;
+      input="";
       statusText="Painel web ativo";
       drawScreen();
     } else if(millis()-connectStarted>18000) {
@@ -303,6 +305,13 @@ void loop() {
       input="";
       scanNetworks();
     }
+  }
+
+  // Quando conectado, mantém exclusivamente a tela de conexão.
+  // Não deixa teclas do Cardputer reabrirem o menu antigo de redes.
+  if(WiFi.status()==WL_CONNECTED && !connecting) {
+    delay(5);
+    return;
   }
 
   if(M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
