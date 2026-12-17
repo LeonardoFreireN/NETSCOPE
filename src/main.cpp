@@ -103,7 +103,17 @@ String jsonEscape(const String& s) {
   return out;
 }
 String securityName(wifi_auth_mode_t a) {
-  return a==WIFI_AUTH_OPEN ? "Aberta" : "Protegida";
+  switch(a) {
+    case WIFI_AUTH_OPEN: return "Aberta";
+    case WIFI_AUTH_WEP: return "WEP (fraca)";
+    case WIFI_AUTH_WPA_PSK: return "WPA";
+    case WIFI_AUTH_WPA2_PSK: return "WPA2";
+    case WIFI_AUTH_WPA_WPA2_PSK: return "WPA/WPA2";
+    case WIFI_AUTH_WPA2_ENTERPRISE: return "WPA2 Enterprise";
+    case WIFI_AUTH_WPA3_PSK: return "WPA3";
+    case WIFI_AUTH_WPA2_WPA3_PSK: return "WPA2/WPA3";
+    default: return "Protegida (tipo desconhecido)";
+  }
 }
 String makeNetworksJson() {
   int n=WiFi.scanComplete();
@@ -224,10 +234,14 @@ void loop() {
   if(connecting) {
     if(WiFi.status()==WL_CONNECTED) {
       connecting=false;
-      statusText="Conectado! IP:";
+      statusText="Painel web ativo";
       drawScreen();
       M5Cardputer.Display.setTextColor(TFT_GREEN);
-      M5Cardputer.Display.println(WiFi.localIP().toString());
+      M5Cardputer.Display.setCursor(3,38); M5Cardputer.Display.println(WiFi.localIP().toString());
+      M5Cardputer.Display.setTextColor(TFT_WHITE);
+      M5Cardputer.Display.printf("Sinal: %d dBm\\n",WiFi.RSSI());
+      M5Cardputer.Display.printf("Canal: %d\\n",WiFi.channel());
+      M5Cardputer.Display.println("Abra o IP no celular/PC");
     } else if(millis()-connectStarted>18000) {
       connecting=false;
       statusText="Falhou. Confira a senha.";
