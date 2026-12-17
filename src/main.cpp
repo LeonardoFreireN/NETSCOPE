@@ -161,7 +161,15 @@ void drawScreen() {
   };
 
   line(3,"NETSCOPE 2.4G",TFT_CYAN);
-  if(passwordMode) {
+  if(WiFi.status()==WL_CONNECTED && !connecting) {
+    line(22,"WI-FI CONECTADO",TFT_GREEN);
+    if(selected>=0 && selected<found) line(38,ssids[selected]);
+    line(56,"ENDERECO IP:",TFT_CYAN);
+    line(73,WiFi.localIP().toString(),TFT_GREEN);
+    line(91,"Sinal: "+String(WiFi.RSSI())+" dBm");
+    line(105,"Canal: "+String(WiFi.channel()));
+    line(121,"Abra esse IP no navegador",TFT_YELLOW);
+  } else if(passwordMode) {
     line(22,"Digite a senha Wi-Fi:");
     line(38,ssids[selected]);
     String masked="> ";
@@ -261,12 +269,6 @@ void loop() {
       connecting=false;
       statusText="Painel web ativo";
       drawScreen();
-      M5Cardputer.Display.setTextColor(TFT_GREEN);
-      M5Cardputer.Display.setCursor(3,38); M5Cardputer.Display.println(WiFi.localIP().toString());
-      M5Cardputer.Display.setTextColor(TFT_WHITE);
-      M5Cardputer.Display.printf("Sinal: %d dBm\\n",WiFi.RSSI());
-      M5Cardputer.Display.printf("Canal: %d\\n",WiFi.channel());
-      M5Cardputer.Display.println("Abra o IP no celular/PC");
     } else if(millis()-connectStarted>18000) {
       connecting=false;
       statusText="Falhou. Confira a senha.";
