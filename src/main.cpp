@@ -19,6 +19,7 @@ bool passwordMode = false;
 bool connecting = false;
 unsigned long connectStarted = 0;
 unsigned long lastScan = 0;
+bool webScanning = false;
 
 const char PAGE[] PROGMEM = R"HTML(
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
@@ -38,7 +39,7 @@ td.mac{font:12px monospace;color:#c1cee0}.status{margin:12px 0;color:var(--muted
 footer{color:var(--muted);font-size:12px;margin-top:15px}
 @media(max-width:600px){.cards{grid-template-columns:1fr 1fr}.card:last-child{grid-column:span 2}}
 </style></head><body><main>
-<div class="head"><div><h1>NET<span>SCOPE</span></h1><p>Scanner passivo Wi-Fi 2,4 GHz • Cardputer</p></div><button onclick="fetch('/api/scan',{method:'POST'})">Nova varredura</button></div>
+<div class="head"><div><h1>NET<span>SCOPE</span></h1><p>Scanner passivo Wi-Fi 2,4 GHz • Cardputer</p></div><button id="scanBtn" onclick="startScan()">Nova varredura</button></div>
 <div class="cards"><div class="card"><small>Redes encontradas</small><div class="num" id="count">—</div></div>
 <div class="card"><small>Cardputer</small><div class="num" id="state" style="font-size:17px">Conectando</div></div>
 <div class="card"><small>Atualizado</small><div class="num" id="time" style="font-size:17px">—</div></div></div>
@@ -47,9 +48,10 @@ footer{color:var(--muted);font-size:12px;margin-top:15px}
 <footer>Varredura passiva de pontos de acesso. Não desconecta dispositivos nem identifica todos os clientes ligados a cada rede.</footer>
 </main><script>
 const $=x=>document.getElementById(x),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function startScan(){const b=$('scanBtn');b.disabled=true;b.textContent='Buscando...';$('status').textContent='Solicitando nova varredura...';try{const r=await fetch('/api/scan',{method:'POST'});const d=await r.json();$('status').textContent=d.started?'Varredura iniciada. Aguarde...':(d.message||'Não foi possível iniciar.');}catch(e){$('status').textContent='Falha ao iniciar a varredura.';}finally{setTimeout(()=>{b.disabled=false;b.textContent='Nova varredura';},1800);}}
 async function update(){try{let d=await(await fetch('/api/status',{cache:'no-store'})).json();
 $('state').textContent=d.connected?'Conectado':'Sem Wi-Fi';$('state').style.color=d.connected?'#63e6be':'#ffb86b';
-$('status').textContent=d.ip?'Painel local: http://'+d.ip:'Conecte o Cardputer ao Wi-Fi pelo teclado.';
+$('status').textContent=d.scanning?'Nova varredura em andamento...':(d.ip?'Painel local: http://'+d.ip:'Conecte o Cardputer ao Wi-Fi pelo teclado.');
 $('count').textContent=d.networks.length;$('time').textContent=new Date().toLocaleTimeString('pt-BR');
 $('rows').innerHTML=d.networks.length?d.networks.map(n=>`<tr><td>${esc(n.ssid||'(oculta)')}</td><td class="mac">${esc(n.bssid)}</td><td>${n.ch}</td><td>${n.rssi} dBm</td><td>${esc(n.sec)}</td></tr>`).join(''):'<tr><td colspan="5">Nenhuma rede encontrada.</td></tr>';
 }catch(e){$('status').textContent='Falha ao consultar o Cardputer.'}}
@@ -155,8 +157,18 @@ void setup() {
 
   server.on("/",HTTP_GET,[]{server.send_P(200,"text/html; charset=utf-8",PAGE);});
   server.on("/api/scan",HTTP_POST,[]{
+    if(WiFi.scanComplete()==WIFI_SCAN_RUNNING || webScanning) {
+      server.send(409,"application/json","{\"started\":false,\"message\":\"Varredura ja em andamento\"}");
+      return;
+    }
     WiFi.scanDelete();
-    WiFi.scanNetworks(true,true);
+    int result=WiFi.scanNetworks(true,true);
+    if(result==WIFI_SCAN_FAILED) {
+      webScanning=false;
+      server.send(500,"application/json","{\"started\":false,\"message\":\"Falha ao iniciar varredura\"}");
+      return;
+    }
+    webScanning=true;
     server.send(202,"application/json","{\"started\":true}");
   });
   server.on("/api/status",HTTP_GET,[]{
@@ -164,6 +176,7 @@ void setup() {
     String body="{\"connected\":";
     body+=ok?"true":"false";
     body+=",\"ip\":\""+(ok?WiFi.localIP().toString():String(""))+"\",";
+    body+="\"scanning\":"+String((WiFi.scanComplete()==WIFI_SCAN_RUNNING || webScanning)?"true":"false")+",";
     body+="\"networks\":"+makeNetworksJson()+"}";
     server.send(200,"application/json",body);
   });
@@ -172,6 +185,16 @@ void setup() {
 void loop() {
   M5Cardputer.update();
   server.handleClient();
+
+  if(webScanning) {
+    int scanResult=WiFi.scanComplete();
+    if(scanResult>=0) {
+      webScanning=false;
+      lastScan=millis();
+    } else if(scanResult==WIFI_SCAN_FAILED) {
+      webScanning=false;
+    }
+  }
 
   if(connecting) {
     if(WiFi.status()==WL_CONNECTED) {
