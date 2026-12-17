@@ -164,10 +164,12 @@ String makeNetworksJson() {
 }
 void drawScreen() {
   auto &d=M5Cardputer.Display;
+
+  // Redesenha a tela inteira para impedir que estados diferentes se misturem.
   d.fillScreen(TFT_BLACK);
   d.setTextSize(1);
-  d.setTextColor(TFT_CYAN,TFT_BLACK);
   d.setTextWrap(false);
+
   auto line = [&](int y, const String &text, uint16_t color=TFT_WHITE) {
     d.setTextColor(color,TFT_BLACK);
     d.setCursor(4,y);
@@ -177,7 +179,27 @@ void drawScreen() {
   };
 
   line(3,"NETSCOPE 2.4G",TFT_CYAN);
-  if(WiFi.status()==WL_CONNECTED && !connecting) {
+
+  // Estados com prioridade exclusiva: conectando, senha, conectado ou busca.
+  if(connecting) {
+    line(25,"CONECTANDO AO WI-FI...",TFT_YELLOW);
+    if(selected>=0 && selected<found) line(45,ssids[selected]);
+    line(75,statusText,TFT_YELLOW);
+    return;
+  }
+
+  if(passwordMode) {
+    line(22,"Digite a senha Wi-Fi:");
+    if(selected>=0 && selected<found) line(38,ssids[selected]);
+    String masked="> ";
+    for(unsigned i=0;i<input.length() && i<28;i++) masked+="*";
+    line(58,masked);
+    line(88,"ENTER: conectar");
+    line(104,"DEL: apagar");
+    return;
+  }
+
+  if(WiFi.status()==WL_CONNECTED) {
     line(22,"WI-FI CONECTADO",TFT_GREEN);
     if(selected>=0 && selected<found) line(38,ssids[selected]);
     line(56,"ENDERECO IP:",TFT_CYAN);
@@ -185,30 +207,19 @@ void drawScreen() {
     line(91,"Sinal: "+String(WiFi.RSSI())+" dBm");
     line(105,"Canal: "+String(WiFi.channel()));
     line(121,"Abra esse IP no navegador",TFT_YELLOW);
-  } else if(passwordMode) {
-    line(22,"Digite a senha Wi-Fi:");
-    line(38,ssids[selected]);
-    String masked="> ";
-    for(unsigned i=0;i<input.length() && i<28;i++) masked+="*";
-    line(58,masked);
-    line(88,"ENTER: conectar");
-    line(104,"DEL: apagar");
-  } else if(connecting) {
-    line(25,"Conectando ao Wi-Fi...");
-    line(45,ssids[selected]);
-    line(75,statusText,TFT_YELLOW);
-  } else {
-    line(20,"Redes encontradas: "+String(found));
-    int limit=found<4?found:4;
-    for(int i=0;i<limit;i++) {
-      String name=ssids[i];
-      if(name.length()>27) name=name.substring(0,27);
-      line(36+i*14,String(i+1)+") "+name);
-    }
-    line(96,"Digite numero + ENTER",TFT_CYAN);
-    line(110,"R: nova busca");
-    line(124,statusText,TFT_YELLOW);
+    return;
   }
+
+  line(20,"Redes encontradas: "+String(found));
+  int limit=found<4?found:4;
+  for(int i=0;i<limit;i++) {
+    String name=ssids[i];
+    if(name.length()>27) name=name.substring(0,27);
+    line(36+i*14,String(i+1)+") "+name);
+  }
+  line(96,"Digite numero + ENTER",TFT_CYAN);
+  line(110,"R: nova busca");
+  line(124,statusText,TFT_YELLOW);
 }
 void scanNetworks() {
   statusText="Buscando redes...";
