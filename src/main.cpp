@@ -22,6 +22,7 @@ String wifiPassword = "";
 String statusText = "Iniciando...";
 bool passwordMode = false;
 bool connecting = false;
+bool connectionEstablished = false;
 unsigned long connectStarted = 0;
 unsigned long lastScan = 0;
 
@@ -199,7 +200,7 @@ void drawScreen() {
     return;
   }
 
-  if(WiFi.status()==WL_CONNECTED) {
+  if(connectionEstablished || WiFi.status()==WL_CONNECTED) {
     line(22,"WI-FI CONECTADO",TFT_GREEN);
     if(selected>=0 && selected<found) line(38,ssids[selected]);
     line(56,"ENDERECO IP:",TFT_CYAN);
@@ -222,6 +223,7 @@ void drawScreen() {
   line(124,statusText,TFT_YELLOW);
 }
 void scanNetworks() {
+  connectionEstablished=false;
   statusText="Buscando redes...";
   drawScreen();
   WiFi.mode(WIFI_STA);
@@ -239,6 +241,7 @@ void startConnection() {
   if(selected<0 || selected>=found) { statusText="Numero invalido"; drawScreen(); return; }
   wifiPassword=input;
   connecting=true;
+  connectionEstablished=false;
   passwordMode=false;
   statusText="Aguarde...";
   drawScreen();
@@ -295,6 +298,7 @@ void loop() {
   if(connecting) {
     if(WiFi.status()==WL_CONNECTED) {
       connecting=false;
+      connectionEstablished=true;
       passwordMode=false;
       input="";
       statusText="Painel web ativo";
@@ -309,7 +313,7 @@ void loop() {
 
   // Quando conectado, mantém exclusivamente a tela de conexão.
   // Não deixa teclas do Cardputer reabrirem o menu antigo de redes.
-  if(WiFi.status()==WL_CONNECTED && !connecting) {
+  if(connectionEstablished && !connecting) {
     delay(5);
     return;
   }
