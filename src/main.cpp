@@ -137,36 +137,41 @@ String makeNetworksJson() {
 void drawScreen() {
   auto &d=M5Cardputer.Display;
   d.fillScreen(TFT_BLACK);
-  d.setTextColor(TFT_WHITE,TFT_BLACK);
   d.setTextSize(1);
-  d.setCursor(3,2); d.setTextColor(TFT_CYAN); d.println("NETSCOPE 2.4G");
-  d.setTextColor(TFT_WHITE);
+  d.setTextColor(TFT_CYAN,TFT_BLACK);
+  d.setTextWrap(false);
+  auto line = [&](int y, const String &text, uint16_t color=TFT_WHITE) {
+    d.setTextColor(color,TFT_BLACK);
+    d.setCursor(4,y);
+    String shown=text;
+    if(shown.length()>38) shown=shown.substring(0,38);
+    d.print(shown);
+  };
+
+  line(3,"NETSCOPE 2.4G",TFT_CYAN);
   if(passwordMode) {
-    d.println("Digite a senha Wi-Fi:");
-    d.println(ssids[selected]);
-    d.println("");
-    d.print("> ");
-    for(unsigned i=0;i<input.length();i++) d.print("*");
-    d.println("");
-    d.println("ENTER=conectar  DEL=apagar");
+    line(22,"Digite a senha Wi-Fi:");
+    line(38,ssids[selected]);
+    String masked="> ";
+    for(unsigned i=0;i<input.length() && i<28;i++) masked+="*";
+    line(58,masked);
+    line(88,"ENTER: conectar");
+    line(104,"DEL: apagar");
   } else if(connecting) {
-    d.println("Conectando ao Wi-Fi...");
-    d.println(ssids[selected]);
-    d.println("");
-    d.println(statusText);
+    line(25,"Conectando ao Wi-Fi...");
+    line(45,ssids[selected]);
+    line(75,statusText,TFT_YELLOW);
   } else {
-    d.println("Redes encontradas:");
-    int limit = found < 5 ? found : 5;
+    line(20,"Redes encontradas: "+String(found));
+    int limit=found<4?found:4;
     for(int i=0;i<limit;i++) {
-      d.printf("%d) ",i+1);
       String name=ssids[i];
-      if(name.length()>17) name=name.substring(0,17);
-      d.println(name);
+      if(name.length()>27) name=name.substring(0,27);
+      line(36+i*14,String(i+1)+") "+name);
     }
-    d.println("");
-    d.println("Digite o numero + ENTER");
-    d.println("R = nova busca");
-    d.println(statusText);
+    line(96,"Digite numero + ENTER",TFT_CYAN);
+    line(110,"R: nova busca");
+    line(124,statusText,TFT_YELLOW);
   }
 }
 void scanNetworks() {
