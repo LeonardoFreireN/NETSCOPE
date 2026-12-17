@@ -69,7 +69,7 @@ td.mac{font:12px monospace;color:#c1cee0}.bar{height:8px;background:#26354d;bord
 <div class="tools"><input id="filter" placeholder="Filtrar por nome ou MAC..." oninput="renderNetworks()"><button onclick="downloadCSV()">Exportar CSV</button></div>
 <div class="table"><table><thead><tr><th>SSID</th><th>BSSID / MAC</th><th>Canal</th><th>Sinal</th><th>Qualidade</th><th>Segurança</th></tr></thead><tbody id="rows"><tr><td colspan="6">Aguardando…</td></tr></tbody></table></div>
 </section>
-<section id="channels" class="hidden"><div class="grid2"><div class="panel"><h2>Ocupação por canal</h2><p>Redes detectadas em cada canal de 2,4 GHz.</p><div id="channelBars" class="muted">Faça uma varredura para analisar.</div></div>
+<section id="channels" class="hidden"><div class="panel"><h2>Espectro Wi-Fi 2,4 GHz</h2><p>Visualização aproximada da sobreposição dos canais detectados. Não é uma medição de interferência.</p><canvas id="spectrumChart" class="chart" width="1000" height="240"></canvas><div id="spectrumLegend" class="muted">Aguardando leitura…</div></div><div class="grid2"><div class="panel"><h2>Ocupação por canal</h2><p>Redes detectadas em cada canal de 2,4 GHz.</p><div id="channelBars" class="muted">Faça uma varredura para analisar.</div></div>
 <div class="panel"><h2>Leitura do ambiente</h2><div id="channelAdvice" class="muted">Aguardando redes.</div></div></div></section>
 <section id="diagnostics" class="hidden"><div class="grid2">
 <div class="panel"><h2>Conexão atual</h2><div id="connectionInfo" class="muted">Aguardando…</div></div>
@@ -85,7 +85,31 @@ document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{doc
 function quality(r){return r>=-50?'Excelente':r>=-60?'Muito boa':r>=-67?'Boa':r>=-75?'Regular':'Fraca'}
 function renderNetworks(){let q=$('filter').value.toLowerCase();let a=networks.filter(n=>(n.ssid+' '+n.bssid).toLowerCase().includes(q));$('rows').innerHTML=a.length?a.map(n=>{let pct=Math.max(0,Math.min(100,2*(n.rssi+100)));return '<tr><td>'+esc(n.ssid||'(oculta)')+'</td><td class="mac">'+esc(n.bssid)+'</td><td>'+n.ch+'</td><td>'+n.rssi+' dBm</td><td><span class="badge">'+quality(n.rssi)+'</span><div class="bar"><i style="width:'+pct+'%"></i></div></td><td>'+esc(n.sec)+'</td></tr>'}).join(''):'<tr><td colspan="6">Nenhuma rede corresponde ao filtro.</td></tr>'}
 function renderSignal(){let canvas=$("signalChart"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.strokeStyle="#26354d";ctx.lineWidth=1;for(let y=0;y<=4;y++){let yy=12+y*(h-30)/4;ctx.beginPath();ctx.moveTo(42,yy);ctx.lineTo(w-12,yy);ctx.stroke();ctx.fillStyle="#91a1ba";ctx.font="12px sans-serif";ctx.fillText(String(-40-y*15)+" dBm",3,yy+4)}let top=Object.entries(signalHistory).sort((a,b)=>Math.max(...b[1].v)-Math.max(...a[1].v)).slice(0,5);let palette=["#63e6be","#74c0fc","#ffd166","#ff8787","#c0aaff"];top.forEach((entry,i)=>{let vals=entry[1].v;if(vals.length<1)return;ctx.strokeStyle=palette[i];ctx.lineWidth=3;ctx.beginPath();vals.forEach((v,j)=>{let x=45+j*(w-65)/Math.max(1,vals.length-1),y=12+((-40-v)/60)*(h-30);if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)});ctx.stroke()});$("signalLegend").textContent=top.length?top.map((x,i)=>x[0]+" ("+x[1].v[x[1].v.length-1]+" dBm)").join(" • "):"Nenhuma leitura de sinal ainda."}
-function renderChannels(){let counts={};for(let i=1;i<=14;i++)counts[i]=0;networks.forEach(n=>{if(counts[n.ch]!==undefined)counts[n.ch]++});let max=Math.max(1,...Object.values(counts));$('channelBars').innerHTML=Object.entries(counts).filter(([k,v])=>v>0).map(([k,v])=>'<div class="channel"><b>'+k+'</b><div class="bar"><i style="width:'+(v/max*100)+'%"></i></div><span>'+v+'</span></div>').join('')||'Nenhuma rede encontrada.';let ranked=Object.entries(counts).filter(([k])=>[1,6,11].includes(Number(k))).sort((a,b)=>a[1]-b[1]);let best=ranked[0];$('channelAdvice').innerHTML='Redes detectadas: <b>'+networks.length+'</b><br>Redes nos canais 1, 6 e 11: <b>'+ranked.map(x=>x[0]+': '+x[1]).join(' • ')+'</b><br><br>'+(best?'Menor ocupação observada: canal <b>'+best[0]+'</b>. Isso é apenas uma indicação; interferência e redes ocultas também influenciam.':'Faça uma varredura para sugerir canal.')+'<br><br><small>Contagem de pontos de acesso detectados, não medição profissional de interferência.</small>'}
+function renderSpectrum(){
+ let canvas=$("spectrumChart"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);
+ const left=48,right=w-18,top=18,bottom=h-34;
+ const xMHz=f=>left+(f-2400)/(2485-2400)*(right-left);
+ const yDbm=v=>bottom-(v+100)/70*(bottom-top);
+ ctx.font="12px sans-serif";ctx.lineWidth=1;ctx.strokeStyle="#26354d";ctx.fillStyle="#91a1ba";
+ [-30,-50,-70,-90].forEach(v=>{let y=yDbm(v);ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillText(v+" dBm",3,y+4)});
+ for(let ch=1;ch<=14;ch++){let f=2407+ch*5,x=xMHz(f);ctx.fillText(String(ch),x-4,h-12);if(ch===1||ch===6||ch===11){ctx.strokeStyle="#40516b";ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke()}}
+ ctx.fillText("Frequência (MHz)",right-105,h-12);
+ const palette=["#63e6be","#74c0fc","#ffd166","#ff8787","#c0aaff","#ffa8a8","#8ce99a","#b197fc"];
+ const strongest=networks.slice().sort((a,b)=>b.rssi-a.rssi).slice(0,12);
+ strongest.forEach((n,i)=>{
+  const center=2407+n.ch*5,amp=Math.max(8,Math.min(62,n.rssi+100));
+  ctx.beginPath();ctx.lineWidth=2;ctx.strokeStyle=palette[i%palette.length];
+  for(let f=center-18;f<=center+18;f+=1){
+   let rel=(f-center)/11,shape=Math.max(0,1-rel*rel),signal=-100+amp*shape;
+   let x=xMHz(f),y=yDbm(signal);
+   if(f===center-18)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+  }
+  ctx.stroke();
+ });
+ $("spectrumLegend").textContent=strongest.length?strongest.map((n,i)=>(i+1)+". "+(n.ssid||"Rede oculta")+" • CH "+n.ch+" • "+n.rssi+" dBm").join("  |  "):"Nenhuma rede detectada.";
+}
+function renderChannels(){let counts={};for(let i=1;i<=14;i++)counts[i]=0;networks.forEach(n=>{if(counts[n.ch]!==undefined)counts[n.ch]++});let max=Math.max(1,...Object.values(counts));renderSpectrum();$('channelBars').innerHTML=Object.entries(counts).filter(([k,v])=>v>0).map(([k,v])=>'<div class="channel"><b>'+k+'</b><div class="bar"><i style="width:'+(v/max*100)+'%"></i></div><span>'+v+'</span></div>').join('')||'Nenhuma rede encontrada.';let ranked=Object.entries(counts).filter(([k])=>[1,6,11].includes(Number(k))).sort((a,b)=>a[1]-b[1]);let best=ranked[0];$('channelAdvice').innerHTML='Redes detectadas: <b>'+networks.length+'</b><br>Redes nos canais 1, 6 e 11: <b>'+ranked.map(x=>x[0]+': '+x[1]).join(' • ')+'</b><br><br>'+(best?'Menor ocupação observada: canal <b>'+best[0]+'</b>. Isso é apenas uma indicação; interferência e redes ocultas também influenciam.':'Faça uma varredura para sugerir canal.')+'<br><br><small>Contagem de pontos de acesso detectados, não medição profissional de interferência.</small>'}
 function renderDiagnostics(d){$('connectionInfo').innerHTML='Estado: <b>'+(d.connected?'Conectado':'Desconectado')+'</b><br>IP: <b>'+esc(d.ip||'—')+'</b><br>Canal Wi-Fi: <b>'+(d.wifiChannel||'—')+'</b><br>Sinal do roteador: <b>'+(d.wifiRssi??'—')+' dBm</b><br>Tempo ligado: <b>'+Math.floor((d.uptime||0)/60000)+' min</b>';$('environmentInfo').innerHTML='Redes detectadas: <b>'+networks.length+'</b><br>Redes abertas: <b>'+networks.filter(n=>n.sec==='Aberta').length+'</b><br>Redes protegidas: <b>'+networks.filter(n=>n.sec!=='Aberta').length+'</b><br>Sinal mais forte: <b>'+(networks.length?Math.max(...networks.map(n=>n.rssi))+' dBm':'—')+'</b>'}
 function renderSecurity(){
  let counts={open:0,weak:0,modern:0,other:0};
