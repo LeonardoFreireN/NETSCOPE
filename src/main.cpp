@@ -19,42 +19,68 @@ bool passwordMode = false;
 bool connecting = false;
 unsigned long connectStarted = 0;
 unsigned long lastScan = 0;
-bool webScanning = false;
+
 
 const char PAGE[] PROGMEM = R"HTML(
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>NETSCOPE</title>
 <style>
-:root{color-scheme:dark;--bg:#080d18;--panel:#111a2b;--line:#26354d;--muted:#91a1ba;--txt:#eef4ff;--a:#63e6be}
+:root{color-scheme:dark;--bg:#080d18;--panel:#111a2b;--line:#26354d;--muted:#91a1ba;--txt:#eef4ff;--a:#63e6be;--warn:#ffc078}
 *{box-sizing:border-box}body{margin:0;background:linear-gradient(140deg,#14233b,#080d18 55%);color:var(--txt);font:15px system-ui,Arial}
-main{max-width:1050px;margin:auto;padding:24px 16px}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+main{max-width:1120px;margin:auto;padding:22px 15px}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 h1{margin:0;font-size:27px;letter-spacing:2px}h1 span{color:var(--a)}p{color:var(--muted);margin:3px 0 0}
-button{border:0;border-radius:10px;padding:11px 15px;background:var(--a);font-weight:800;color:#06251c}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0}
-.card,.table{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:15px}
-small{color:var(--muted);text-transform:uppercase;letter-spacing:1px}.num{font-size:24px;font-weight:800;margin-top:4px}
-.table{padding:0;overflow:auto}table{border-collapse:collapse;width:100%;min-width:680px}
-th,td{text-align:left;padding:12px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--muted);text-transform:uppercase}
-td.mac{font:12px monospace;color:#c1cee0}.status{margin:12px 0;color:var(--muted);font-size:13px}
-footer{color:var(--muted);font-size:12px;margin-top:15px}
-@media(max-width:600px){.cards{grid-template-columns:1fr 1fr}.card:last-child{grid-column:span 2}}
+button,.tab{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:#1b2940;color:var(--txt);font-weight:700;cursor:pointer}
+button.primary{background:var(--a);color:#06251c;border:0}button:disabled{opacity:.55;cursor:wait}
+.tabs{display:flex;gap:8px;overflow:auto;margin:18px 0}.tab.active{background:var(--a);color:#06251c;border-color:var(--a)}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.card,.panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:14px;min-width:0}
+small{color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-size:11px}.num{font-size:23px;font-weight:800;margin-top:5px;overflow-wrap:anywhere}
+.muted,.status{color:var(--muted)}.status{margin:12px 0;font-size:13px;min-height:20px}
+.panel{margin:12px 0}.panel h2{font-size:17px;margin:0 0 12px}.tools{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+input{background:#0a1220;border:1px solid var(--line);color:var(--txt);border-radius:9px;padding:10px;min-width:190px;flex:1}
+.table{padding:0;overflow:auto;border:1px solid var(--line);border-radius:12px}table{border-collapse:collapse;width:100%;min-width:700px}
+th,td{text-align:left;padding:11px;border-bottom:1px solid var(--line)}th{font-size:11px;color:var(--muted);text-transform:uppercase}
+td.mac{font:12px monospace;color:#c1cee0}.bar{height:8px;background:#26354d;border-radius:8px;overflow:hidden;min-width:70px}.bar i{display:block;height:100%;background:var(--a)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.channel{display:grid;grid-template-columns:35px 1fr 25px;gap:8px;align-items:center;margin:9px 0}
+.channel .bar{height:13px}.badge{display:inline-block;border-radius:7px;padding:3px 7px;background:#20354a;color:#a9f5dc;font-size:12px}
+.hidden{display:none!important}footer{color:var(--muted);font-size:12px;margin:16px 0}
+@media(max-width:720px){.cards{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}main{padding:16px 10px}}
 </style></head><body><main>
-<div class="head"><div><h1>NET<span>SCOPE</span></h1><p>Scanner passivo Wi-Fi 2,4 GHz • Cardputer</p></div><button id="scanBtn" onclick="startScan()">Nova varredura</button></div>
-<div class="cards"><div class="card"><small>Redes encontradas</small><div class="num" id="count">—</div></div>
-<div class="card"><small>Cardputer</small><div class="num" id="state" style="font-size:17px">Conectando</div></div>
-<div class="card"><small>Atualizado</small><div class="num" id="time" style="font-size:17px">—</div></div></div>
-<div class="status" id="status">Carregando…</div>
-<div class="table"><table><thead><tr><th>SSID</th><th>BSSID / MAC</th><th>Canal</th><th>Sinal</th><th>Segurança</th></tr></thead><tbody id="rows"><tr><td colspan="5">Aguardando…</td></tr></tbody></table></div>
-<footer>Varredura passiva de pontos de acesso. Não desconecta dispositivos nem identifica todos os clientes ligados a cada rede.</footer>
+<div class="head"><div><h1>NET<span>SCOPE</span></h1><p>Central de análise Wi-Fi • 2,4 GHz • M5 Cardputer</p></div>
+<button class="primary" id="scanBtn" onclick="startScan()">↻ Nova varredura</button></div>
+<div class="tabs">
+<button class="tab active" data-tab="overview">Redes</button><button class="tab" data-tab="channels">Canais</button>
+<button class="tab" data-tab="diagnostics">Diagnóstico</button><button class="tab" data-tab="history">Histórico</button>
+</div>
+<div class="cards">
+<div class="card"><small>Redes encontradas</small><div class="num" id="count">—</div></div>
+<div class="card"><small>Conexão do Cardputer</small><div class="num" id="state">—</div></div>
+<div class="card"><small>Canal do roteador</small><div class="num" id="routerChannel">—</div></div>
+<div class="card"><small>Atualização</small><div class="num" id="time">—</div></div></div>
+<div class="status" id="status">Carregando painel…</div>
+<section id="overview">
+<div class="tools"><input id="filter" placeholder="Filtrar por nome ou MAC..." oninput="renderNetworks()"><button onclick="downloadCSV()">Exportar CSV</button></div>
+<div class="table"><table><thead><tr><th>SSID</th><th>BSSID / MAC</th><th>Canal</th><th>Sinal</th><th>Qualidade</th><th>Segurança</th></tr></thead><tbody id="rows"><tr><td colspan="6">Aguardando…</td></tr></tbody></table></div>
+</section>
+<section id="channels" class="hidden"><div class="grid2"><div class="panel"><h2>Ocupação por canal</h2><div id="channelBars" class="muted">Faça uma varredura para analisar.</div></div>
+<div class="panel"><h2>Leitura do ambiente</h2><div id="channelAdvice" class="muted">Aguardando redes.</div></div></div></section>
+<section id="diagnostics" class="hidden"><div class="grid2">
+<div class="panel"><h2>Conexão atual</h2><div id="connectionInfo" class="muted">Aguardando…</div></div>
+<div class="panel"><h2>Qualidade do ambiente</h2><div id="environmentInfo" class="muted">Aguardando…</div></div>
+</div></section>
+<section id="history" class="hidden"><div class="panel"><h2>Histórico desta sessão</h2><p>Registra a quantidade de redes detectadas a cada atualização enquanto esta página estiver aberta.</p><div id="historyInfo" class="muted">Nenhuma leitura ainda.</div></div></section>
+<footer>Scanner passivo de pontos de acesso Wi-Fi 2,4 GHz. Não revela a lista completa de clientes de outras redes, não captura conteúdo e não desconecta dispositivos. Dados do histórico ficam apenas nesta página.</footer>
 </main><script>
 const $=x=>document.getElementById(x),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function startScan(){const b=$('scanBtn');b.disabled=true;b.textContent='Buscando...';$('status').textContent='Solicitando nova varredura...';try{const r=await fetch('/api/scan',{method:'POST'});const d=await r.json();$('status').textContent=d.started?'Varredura iniciada. Aguarde...':(d.message||'Não foi possível iniciar.');}catch(e){$('status').textContent='Falha ao iniciar a varredura.';}finally{setTimeout(()=>{b.disabled=false;b.textContent='Nova varredura';},1800);}}
-async function update(){try{let d=await(await fetch('/api/status',{cache:'no-store'})).json();
-$('state').textContent=d.connected?'Conectado':'Sem Wi-Fi';$('state').style.color=d.connected?'#63e6be':'#ffb86b';
-$('status').textContent=d.scanning?'Nova varredura em andamento...':(d.ip?'Painel local: http://'+d.ip:'Conecte o Cardputer ao Wi-Fi pelo teclado.');
-$('count').textContent=d.networks.length;$('time').textContent=new Date().toLocaleTimeString('pt-BR');
-$('rows').innerHTML=d.networks.length?d.networks.map(n=>`<tr><td>${esc(n.ssid||'(oculta)')}</td><td class="mac">${esc(n.bssid)}</td><td>${n.ch}</td><td>${n.rssi} dBm</td><td>${esc(n.sec)}</td></tr>`).join(''):'<tr><td colspan="5">Nenhuma rede encontrada.</td></tr>';
-}catch(e){$('status').textContent='Falha ao consultar o Cardputer.'}}
+let networks=[],history=[],lastScanCount=0;
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));['overview','channels','diagnostics','history'].forEach(x=>$(x).classList.toggle('hidden',x!==b.dataset.tab));}));
+function quality(r){return r>=-50?'Excelente':r>=-60?'Muito boa':r>=-67?'Boa':r>=-75?'Regular':'Fraca'}
+function renderNetworks(){let q=$('filter').value.toLowerCase();let a=networks.filter(n=>(n.ssid+' '+n.bssid).toLowerCase().includes(q));$('rows').innerHTML=a.length?a.map(n=>{let pct=Math.max(0,Math.min(100,2*(n.rssi+100)));return '<tr><td>'+esc(n.ssid||'(oculta)')+'</td><td class="mac">'+esc(n.bssid)+'</td><td>'+n.ch+'</td><td>'+n.rssi+' dBm</td><td><span class="badge">'+quality(n.rssi)+'</span><div class="bar"><i style="width:'+pct+'%"></i></div></td><td>'+esc(n.sec)+'</td></tr>'}).join(''):'<tr><td colspan="6">Nenhuma rede corresponde ao filtro.</td></tr>'}
+function renderChannels(){let counts={};for(let i=1;i<=14;i++)counts[i]=0;networks.forEach(n=>{if(counts[n.ch]!==undefined)counts[n.ch]++});let max=Math.max(1,...Object.values(counts));$('channelBars').innerHTML=Object.entries(counts).filter(([k,v])=>v>0).map(([k,v])=>'<div class="channel"><b>'+k+'</b><div class="bar"><i style="width:'+(v/max*100)+'%"></i></div><span>'+v+'</span></div>').join('')||'Nenhuma rede encontrada.';let ranked=Object.entries(counts).filter(([k])=>[1,6,11].includes(Number(k))).sort((a,b)=>a[1]-b[1]);let best=ranked[0];$('channelAdvice').innerHTML='Redes detectadas: <b>'+networks.length+'</b><br>Redes nos canais 1, 6 e 11: <b>'+ranked.map(x=>x[0]+': '+x[1]).join(' • ')+'</b><br><br>'+(best?'Menor ocupação observada: canal <b>'+best[0]+'</b>. Isso é apenas uma indicação; interferência e redes ocultas também influenciam.':'Faça uma varredura para sugerir canal.')+'<br><br><small>Contagem de pontos de acesso detectados, não medição profissional de interferência.</small>'}
+function renderDiagnostics(d){$('connectionInfo').innerHTML='Estado: <b>'+(d.connected?'Conectado':'Desconectado')+'</b><br>IP: <b>'+esc(d.ip||'—')+'</b><br>Canal Wi-Fi: <b>'+(d.wifiChannel||'—')+'</b><br>Sinal do roteador: <b>'+(d.wifiRssi??'—')+' dBm</b><br>Tempo ligado: <b>'+Math.floor((d.uptime||0)/60000)+' min</b>';$('environmentInfo').innerHTML='Redes detectadas: <b>'+networks.length+'</b><br>Redes abertas: <b>'+networks.filter(n=>n.sec==='Aberta').length+'</b><br>Redes protegidas: <b>'+networks.filter(n=>n.sec!=='Aberta').length+'</b><br>Sinal mais forte: <b>'+(networks.length?Math.max(...networks.map(n=>n.rssi))+' dBm':'—')+'</b>'}
+function downloadCSV(){let lines=[['SSID','BSSID','Canal','RSSI_dBm','Seguranca'].join(';'),...networks.map(n=>[n.ssid,n.bssid,n.ch,n.rssi,n.sec].map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(';'))];let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'}));a.download='netscope-redes.csv';a.click();URL.revokeObjectURL(a.href)}
+async function startScan(){const b=$('scanBtn');b.disabled=true;b.textContent='Buscando…';$('status').textContent='Solicitando varredura ao Cardputer…';try{const r=await fetch('/api/scan',{method:'POST',cache:'no-store'});const d=await r.json();$('status').textContent=d.started?'Varredura iniciada. Aguarde a conclusão…':(d.message||'Não foi possível iniciar.');}catch(e){$('status').textContent='Falha ao enviar comando. Verifique a conexão com o Cardputer.';}finally{setTimeout(()=>{b.disabled=false;b.textContent='↻ Nova varredura';},2500)}}
+async function update(){try{let d=await(await fetch('/api/status',{cache:'no-store'})).json();networks=d.networks||[];$('state').textContent=d.connected?'Online':'Offline';$('state').style.color=d.connected?'#63e6be':'#ffc078';$('count').textContent=networks.length;$('routerChannel').textContent=d.wifiChannel||'—';$('time').textContent=new Date().toLocaleTimeString('pt-BR');$('status').textContent=d.scanning?'Varredura em andamento…':(d.ip?'Painel local: http://'+d.ip:'Conecte o Cardputer ao Wi-Fi.');renderNetworks();renderChannels();renderDiagnostics(d);if(history.length===0||history[history.length-1].count!==networks.length||Date.now()-history[history.length-1].at>30000)history.push({count:networks.length,at:Date.now()});$('historyInfo').innerHTML=history.map(x=>new Date(x.at).toLocaleTimeString('pt-BR')+' — '+x.count+' redes').reverse().slice(0,20).join('<br>');}catch(e){$('status').textContent='Sem resposta do Cardputer. Confira o IP e a rede Wi-Fi.'}}
 update();setInterval(update,2500);
 </script></body></html>)HTML";
 
@@ -157,18 +183,16 @@ void setup() {
 
   server.on("/",HTTP_GET,[]{server.send_P(200,"text/html; charset=utf-8",PAGE);});
   server.on("/api/scan",HTTP_POST,[]{
-    if(WiFi.scanComplete()==WIFI_SCAN_RUNNING || webScanning) {
+    if(WiFi.scanComplete()==WIFI_SCAN_RUNNING) {
       server.send(409,"application/json","{\"started\":false,\"message\":\"Varredura ja em andamento\"}");
       return;
     }
     WiFi.scanDelete();
     int result=WiFi.scanNetworks(true,true);
     if(result==WIFI_SCAN_FAILED) {
-      webScanning=false;
       server.send(500,"application/json","{\"started\":false,\"message\":\"Falha ao iniciar varredura\"}");
       return;
     }
-    webScanning=true;
     server.send(202,"application/json","{\"started\":true}");
   });
   server.on("/api/status",HTTP_GET,[]{
@@ -176,7 +200,10 @@ void setup() {
     String body="{\"connected\":";
     body+=ok?"true":"false";
     body+=",\"ip\":\""+(ok?WiFi.localIP().toString():String(""))+"\",";
-    body+="\"scanning\":"+String((WiFi.scanComplete()==WIFI_SCAN_RUNNING || webScanning)?"true":"false")+",";
+    body+="\"scanning\":"+String(WiFi.scanComplete()==WIFI_SCAN_RUNNING?"true":"false")+",";
+    body+="\"wifiChannel\":"+String(ok?WiFi.channel():0)+",";
+    body+="\"wifiRssi\":"+String(ok?WiFi.RSSI():0)+",";
+    body+="\"uptime\":"+String(millis())+",";
     body+="\"networks\":"+makeNetworksJson()+"}";
     server.send(200,"application/json",body);
   });
@@ -185,16 +212,6 @@ void setup() {
 void loop() {
   M5Cardputer.update();
   server.handleClient();
-
-  if(webScanning) {
-    int scanResult=WiFi.scanComplete();
-    if(scanResult>=0) {
-      webScanning=false;
-      lastScan=millis();
-    } else if(scanResult==WIFI_SCAN_FAILED) {
-      webScanning=false;
-    }
-  }
 
   if(connecting) {
     if(WiFi.status()==WL_CONNECTED) {
