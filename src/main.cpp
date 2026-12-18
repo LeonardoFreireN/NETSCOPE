@@ -25,6 +25,7 @@ bool connecting = false;
 bool connectionEstablished = false;
 unsigned long connectStarted = 0;
 unsigned long lastScan = 0;
+bool scanPending = false;
 
 
 const char PAGE[] PROGMEM = R"HTML(
@@ -304,18 +305,37 @@ void drawScreen() {
 }
 void scanNetworks() {
   connectionEstablished=false;
-  statusText="Buscando redes...";
+  passwordMode=false;
+  input="";
+  statusText="Iniciando busca...";
   drawScreen();
   WiFi.mode(WIFI_STA);
-  WiFi.disconnect(false,false);
-  int n=WiFi.scanNetworks(false,true);
-  cacheScanResults(n);
   WiFi.scanDelete();
-  lastScan=millis();
-  statusText=String(found)+" redes encontradas";
-  input="";
-  passwordMode=false;
+  int result=WiFi.scanNetworks(true,true); // busca assincrona: nao bloqueia o loop
+  if(result==WIFI_SCAN_FAILED) {
+    scanPending=false;
+    statusText="Falha na busca Wi-Fi";
+  } else {
+    scanPending=true;
+    statusText="Buscando redes...";
+  }
   drawScreen();
+}
+void processScanResult() {
+  if(!scanPending) return;
+  int result=WiFi.scanComplete();
+  if(result>=0) {
+    cacheScanResults(result);
+    WiFi.scanDelete();
+    scanPending=false;
+    lastScan=millis();
+    statusText=String(found)+" redes encontradas";
+    drawScreen();
+  } else if(result==WIFI_SCAN_FAILED) {
+    scanPending=false;
+    statusText="Busca falhou. Pressione R.";
+    drawScreen();
+  }
 }
 void startConnection() {
   if(selected<0 || selected>=found) { statusText="Numero invalido"; drawScreen(); return; }
@@ -330,12 +350,15 @@ void startConnection() {
   connectStarted=millis();
 }
 void setup() {
+  Serial.begin(115200);
   auto cfg=M5.config();
   M5Cardputer.begin(cfg,true);
-  M5Cardputer.Display.setRotation(0);
+  M5Cardputer.Display.setRotation(0); // landscape nativo no M5GFX atual
   M5Cardputer.Display.setTextSize(1);
+  statusText="NETSCOPE iniciando...";
+  drawScreen();                 // mostra vida imediatamente, antes do Wi-Fi
   WiFi.mode(WIFI_STA);
-  scanNetworks();
+  scanNetworks();               // busca assincrona; setup continua sem esperar
 
   server.on("/",HTTP_GET,[]{server.send_P(200,"text/html; charset=utf-8",PAGE);});
   server.on("/api/scan",HTTP_POST,[]{
@@ -352,11 +375,7 @@ void setup() {
     server.send(202,"application/json","{\"started\":true}");
   });
   server.on("/api/status",HTTP_GET,[]{
-    int scanResult=WiFi.scanComplete();
-    if(scanResult>=0) {
-      cacheScanResults(scanResult);
-      WiFi.scanDelete();
-    }
+    processScanResult();
     bool ok=WiFi.status()==WL_CONNECTED;
     String body="{\"connected\":";
     body+=ok?"true":"false";
@@ -374,6 +393,7 @@ void setup() {
 void loop() {
   M5Cardputer.update();
   server.handleClient();
+  processScanResult();
 
   if(connecting) {
     if(WiFi.status()==WL_CONNECTED) {
